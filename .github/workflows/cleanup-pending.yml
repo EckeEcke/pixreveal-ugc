@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@v7
         with:
           ref: main
 
@@ -33,7 +33,7 @@ jobs:
 
       - name: Delete approved pending files
         run: |
-          find ugc/pending -type f | while read pending_file; do
+          find ugc/pending -type f -print0 | while IFS= read -r -d '' pending_file; do
             filename=$(basename "$pending_file")
             approved_file="ugc/approved/$filename"
 
@@ -44,25 +44,28 @@ jobs:
           done
 
       - name: Merge approved JSONs into approved.json
+        shell: bash # aktiviert pipefail
         run: |
-          find ugc/approved -name "*.json" -type f \
-            | sort \
-            | xargs jq -s '.' \
+          find ugc/approved -name "*.json" -type f -print0 \
+            | sort -z \
+            | xargs -0 -r cat \
+            | jq -s '.' \
             > approved.json
-          echo "$(find ugc/approved -name "*.json" | wc -l) Dateien zusammengeführt."
+          echo "$(jq length approved.json) Einträge zusammengeführt."
 
       - name: Commit and push changes
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          if git diff --quiet HEAD; then
+          git add -A
+          if git diff --cached --quiet; then
             echo "Keine Änderungen – nichts zu committen."
           else
-            git add -A
             git commit -m "chore: remove approved files from ugc/pending, update approved.json [skip ci]"
             git push
           fi
+
       - name: Publish approved collection to PixReveal
         env:
           UGC_SYNC_SECRET: ${{ secrets.UGC_SYNC_SECRET }}
